@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
-create_persona.py — Validate a filled persona soul and generate a Claude Code
-agent definition from it.
+create_persona.py — Validate a filled persona soul and generate an agent
+definition for Claude Code or Hermes Agent.
 
 Deterministic operations only. No AI, no network, no database — stdlib only.
 
 USAGE
-    python3 create_persona.py <filled-soul.md>                # validate + generate
+    python3 create_persona.py <filled-soul.md>                # validate + generate (Claude Code)
+    python3 create_persona.py <filled-soul.md> --hermes        # generate for Hermes Agent
     python3 create_persona.py <filled-soul.md> --validate      # validate only
     python3 create_persona.py <filled-soul.md> --dry-run       # print agent def, don't write
-    python3 create_persona.py <filled-soul.md> --agents-dir /path/to/.claude/agents
+    python3 create_persona.py <filled-soul.md> --agents-dir /path/to/output
 
 THE MACHINE-FACING / HUMAN-FACING SPLIT
     A persona soul has 25 fields across 7 layers. Not all of them belong in an
@@ -29,6 +30,11 @@ THE MACHINE-FACING / HUMAN-FACING SPLIT
     The split is: does the AI need this at runtime to behave correctly?
     If yes -> agent def. If it shaped the persona's design but isn't needed
     on every invocation -> soul file only.
+
+PLATFORM TARGETS
+    --hermes    Generate a Hermes Agent skill at ~/.hermes/skills/<slug>/SKILL.md
+                instead of a Claude Code agent at .claude/agents/<slug>.md.
+                The --agents-dir flag overrides the Hermes default path.
 """
 
 import argparse
@@ -496,21 +502,43 @@ def generate_agent_def(text: str, persona_name: str, role: str, meta: dict) -> s
     return f"{header}\n{frontmatter}\n\n{body}"
 
 
+def wrap_hermes_skill(agent_def: str, persona_name: str, role: str, slug: str) -> str:
+    """Re-wrap a generated agent def as a Hermes Agent SKILL.md."""
+    description = role if role else f"{persona_name} persona agent"
+    hermes_fm = (
+        "---\n"
+        f"name: {slug}\n"
+        f'description: "{description}"\n'
+        "version: 1.0.0\n"
+        "author: Dragonlight International\n"
+        f"tags: [persona, {slug}]\n"
+        "---\n"
+    )
+    # Strip the Claude Code frontmatter and HTML comment header from the agent def
+    body = agent_def
+    # Remove HTML comment block
+    body = re.sub(r"<!--.*?-->\s*", "", body, flags=re.DOTALL)
+    # Remove Claude Code YAML frontmatter (---...---)
+    body = re.sub(r"^---\n.*?^---\n\s*", "", body, flags=re.MULTILINE | re.DOTALL)
+    return hermes_fm + "\n" + body.strip() + "\n"
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Validate a persona soul and generate a Claude Code agent definition."
+        description="Validate a persona soul and generate an agent definition for Claude Code or Hermes Agent."
     )
     ap.add_argument("soul_file", help="Path to the filled persona soul markdown file")
     ap.add_argument("--validate", action="store_true", help="Validate only, don't generate")
     ap.add_argument("--dry-run", action="store_true", help="Print agent def, don't write")
+    ap.add_argument("--hermes", action="store_true", help="Generate a Hermes Agent skill instead of Claude Code agent")
     ap.add_argument(
         "--agents-dir",
-        default=".claude/agents",
-        help="Directory for agent definitions (default: .claude/agents)"
+        default=None,
+        help="Output directory (default: .claude/agents or ~/.hermes/skills/<slug>)"
     )
     args = ap.parse_args()
 
@@ -544,28 +572,50 @@ def main():
     slug = slugify(name)
     agent_def = generate_agent_def(text, name, role, meta)
 
+    if args.hermes:
+        output = wrap_hermes_skill(agent_def, name, role, slug)
+        default_dir = Path.home() / ".hermes" / "skills" / slug
+        out_dir = Path(args.agents_dir) if args.agents_dir else default_dir
+        out_file = "SKILL.md"
+        soul_file = "soul.md"
+        platform = "Hermes Agent"
+    else:
+        output = agent_def
+        out_dir = Path(args.agents_dir) if args.agents_dir else Path(".claude/agents")
+        out_file = f"{slug}.md"
+        soul_file = None
+        platform = "Claude Code"
+
     if args.dry_run:
-        print(f"\n===== .claude/agents/{slug}.md =====")
-        print(agent_def)
+        label = f"{out_dir}/{out_file}"
+        print(f"\n===== {label} =====")
+        print(output)
         return 0
 
-    # Write agent definition
-    agents_dir = Path(args.agents_dir)
-    agents_dir.mkdir(parents=True, exist_ok=True)
-    target = agents_dir / f"{slug}.md"
-    target.write_text(agent_def, encoding="utf-8")
+    # Write the agent/skill definition
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / out_file
+    target.write_text(output, encoding="utf-8")
 
-    # Also copy the soul file to a personas directory alongside agents
-    personas_dir = agents_dir.parent / "personas"
-    personas_dir.mkdir(parents=True, exist_ok=True)
-    soul_dest = personas_dir / f"{slug}.md"
-    soul_dest.write_text(text, encoding="utf-8")
+    # Copy the soul file
+    if args.hermes:
+        soul_dest = out_dir / soul_file
+        soul_dest.write_text(text, encoding="utf-8")
+    else:
+        personas_dir = out_dir.parent / "personas"
+        personas_dir.mkdir(parents=True, exist_ok=True)
+        soul_dest = personas_dir / f"{slug}.md"
+        soul_dest.write_text(text, encoding="utf-8")
 
-    print(f"\n  GENERATED:")
-    print(f"    Agent definition: {target}")
+    print(f"\n  GENERATED ({platform}):")
+    print(f"    {'Skill' if args.hermes else 'Agent'} definition: {target}")
     print(f"    Soul file copied: {soul_dest}")
-    print(f"\n  The agent '{slug}' will be available as a subagent type")
-    print(f"  in your next Claude Code session.")
+    if args.hermes:
+        print(f"\n  The persona '{slug}' is now installed as a Hermes skill.")
+        print(f"  Invoke it with: /skill {slug}")
+    else:
+        print(f"\n  The agent '{slug}' will be available as a subagent type")
+        print(f"  in your next Claude Code session.")
 
     return 0
 

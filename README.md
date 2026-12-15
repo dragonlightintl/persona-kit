@@ -1,6 +1,6 @@
 # persona-kit
 
-A complete toolkit for defining, validating, and installing AI agent personas in Claude Code (or any LLM agent harness).
+A complete toolkit for defining, validating, and installing AI agent personas in Claude Code and Hermes Agent (or any LLM agent harness).
 
 Born from running 36+ production personas across a multi-agent operating system. This is the schema, template, tooling, and guide we actually use.
 
@@ -9,8 +9,9 @@ Born from running 36+ production personas across a multi-agent operating system.
 | File | What it does |
 |---|---|
 | `persona-soul-template.md` | Blank-soul markdown template -- 25 fields, 7 layers, with instructional comments as the prompt. Give this to your agent and say "fill this out for a Senior Developer." |
-| `create_persona.py` | Deterministic Python script (stdlib only). Validates a filled persona against the schema, generates a Claude Code agent definition from the machine-facing fields, and installs both files. |
+| `create_persona.py` | Deterministic Python script (stdlib only). Validates a filled persona against the schema, generates a Claude Code agent def or Hermes Agent skill from the machine-facing fields, and installs both files. Supports `--hermes` flag for platform targeting. |
 | `create-persona.md` | Claude Code custom slash command. Drop it in `.claude/commands/` and type `/create-persona Senior Developer`. Runs a 7-question interview, fills the template, calls the Python script to validate and install. |
+| `hermes/create-persona/SKILL.md` | Hermes Agent skill -- the Hermes equivalent of the Claude Code slash command. Copy to `~/.hermes/skills/create-persona/` and invoke with `/skill create-persona`. Same interview, same template, generates Hermes-native output. |
 | `GUIDE.md` | The companion reference -- explains why each of the 25 fields exists, the design principles, conditional-field gates, and the storage architecture for systems at scale. |
 
 ## Quick start
@@ -22,12 +23,19 @@ Born from running 36+ production personas across a multi-agent operating system.
 3. In Claude Code, type `/create-persona [role name]`.
 4. Answer 7 interview questions. The agent fills the template, the script validates and installs.
 
-**Option B: Fill the template manually**
+**Option B: Use the Hermes skill**
+
+1. Copy `persona-soul-template.md` and `create_persona.py` into your project (e.g., a `persona-kit/` directory).
+2. Copy `hermes/create-persona/` into `~/.hermes/skills/`.
+3. In Hermes Agent, invoke `/skill create-persona [role name]`.
+4. Answer 7 interview questions. The agent fills the template, the script validates and installs to `~/.hermes/skills/`.
+
+**Option C: Fill the template manually**
 
 1. Copy `persona-soul-template.md`, rename it to your persona's name.
 2. Fill every required section (marked `<!-- REQUIRED -->`). Conditional sections: include when the gate applies, otherwise write "N/A -- [reason]."
-3. Run: `python3 create_persona.py your-persona.md`
-4. The script validates, generates the agent definition at `.claude/agents/`, and copies the soul to `.claude/personas/`.
+3. Run: `python3 create_persona.py your-persona.md` (Claude Code) or `python3 create_persona.py your-persona.md --hermes` (Hermes Agent).
+4. The script validates, generates the agent definition, and copies the soul file to the platform-appropriate location.
 
 ## The 25 fields, briefly
 
